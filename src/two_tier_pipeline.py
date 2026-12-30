@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sys
 import time
@@ -28,11 +29,14 @@ from src.config import CHECKPOINTS_DIR, FUSION_CHECKPOINT_DIR, TIER1_CHECKPOINT_
 from src.fusion_model import (
     ClinicalTabularEncoder,
     PulmonaryAirwayGNNv2,
-    STRUCTURAL_CLASSES,
     UnifiedPulmonaryFusionNet,
 )
 from src.hospital_guardrails import ShadowModeLogger, validate_hospital_encounter
-from src.indian_spirometry import compute_spirometry_pct_pred, get_prior_vector
+from src.indian_spirometry import (
+    compute_effective_pack_years,
+    compute_spirometry_reference_metrics,
+    get_prior_vector,
+)
 from src.tier1_triage import (
     Tier1ClinicalTriageEngine,
     apply_availability_mask,
@@ -44,6 +48,17 @@ from src.tier2_ct_extractor import extract_continuous_airway_graph
 V2_TIER1_DIR = CHECKPOINTS_DIR / "tier1_v2"
 V2_FUSION_DIR = CHECKPOINTS_DIR / "fusion_v2"
 DEFAULT_SHADOW_LOG = ROOT / "outputs" / "hospital_shadow_logs" / "opd_shadow_encounters.jsonl"
+
+
+def _compute_checkpoint_bundle_sha256(paths: List[Path]) -> str:
+    h = hashlib.sha256()
+    for p in paths:
+        if p.exists():
+            h.update(p.name.encode("utf-8"))
+            with open(p, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    h.update(chunk)
+    return h.hexdigest()[:16]
 
 
 def infer_availability_regime(row_dict: Dict[str, Any]) -> str:
@@ -66,14 +81,12 @@ def infer_availability_regime(row_dict: Dict[str, Any]) -> str:
 
 class TwoTierPulmonarySystem:
     """
-    Production Two-Tier Clinical-to-CT Pulmonary Diagnostic System (defaults to v2):
+    Clinician-Only Production Two-Tier Clinical-to-CT Pulmonary CDSS (defaults to v2.0):
       - Guardrails: EHR plausibility/unit validation before every model call
-      - Spirometry Standard: selectable Indian Chhabra (2014) or Western Hankinson (1999)
-      - Tier 1 (v2 default): 53-feature CatBoost+LightGBM + distilled ClinicalTabularEncoder_v2
-      - Calibration: Mask-Conditional Mondrian RAPS + Bayes prior-odds presets (incl. India SWORD / PHC)
-      - Explainability: 5-Domain narrative & TreeSHAP (v1 fallback for SHAP when v2 is active)
-      - Tier 2 (Conditional): Kernel-aware continuous 3D CT Airway DAG + v2 compact fusion/GBDT
-      - Shadow Mode: Anonymized JSONL audit logger for IRB/IEC prospective verification
+      - Spirometry Standards: South Indian (CMC Vellore 2023), North Indian (Chhabra 2014), Western (Hankinson 1999)
+      - ICS-NCCP LLN & Z-Scores computed for FEV1, FVC, and FEV1/FVC
+      - Bidi + Cigarette pack-years support
+      - DPDP 2023 / ICMR 2023 Traceability: SHA-256 of frozen checkpoints & DICOM paths (never raw paths)
     """
 
     def __init__(
@@ -90,21 +103,26 @@ class TwoTierPulmonarySystem:
             model_version=f"hybrid_70_30_{version}",
         )
 
-        # Load v1 SHAP explainer reference (also used for v1 mode)
         self._v1_engine = Tier1ClinicalTriageEngine.load(TIER1_CHECKPOINT_DIR / "tier1_ensemble.joblib")
 
         if version == "v2" and (V2_TIER1_DIR / "tier1_v2_ensemble.joblib").exists():
-            # Ensure pickle resolves Tier1V2GBDTEnsemble even when caller is a different __main__ (e.g. Streamlit)
             import scripts.train_tier1_v2 as _tv2
             main_mod = sys.modules.get("__main__")
             if main_mod is not None and not hasattr(main_mod, "Tier1V2GBDTEnsemble"):
                 setattr(main_mod, "Tier1V2GBDTEnsemble", _tv2.Tier1V2GBDTEnsemble)
-            self.v2_engine = joblib.load(V2_TIER1_DIR / "tier1_v2_ensemble.joblib")
-            bundle = joblib.load(V2_TIER1_DIR / "tier1_v2_conformal_gate.joblib")
+
+            ckpt_files = [
+                V2_TIER1_DIR / "tier1_v2_ensemble.joblib",
+                V2_TIER1_DIR / "tier1_v2_conformal_gate.joblib",
+                V2_TIER1_DIR / "clinical_tabular_encoder_v2.pt",
+            ]
+            self.model_version_sha256 = _compute_checkpoint_bundle_sha256(ckpt_files)
+            self.v2_engine = joblib.load(ckpt_files[0])
+            bundle = joblib.load(ckpt_files[1])
             self.gate: MaskConditionalConformalGate = bundle["gate"]
             self.train_priors: np.ndarray = bundle["train_priors"]
 
-            ck = torch.load(V2_TIER1_DIR / "clinical_tabular_encoder_v2.pt", map_location=self.device, weights_only=False)
+            ck = torch.load(ckpt_files[2], map_location=self.device, weights_only=False)
             self.means: np.ndarray = ck["means"]
             self.stds: np.ndarray = ck["stds"]
             self.feature_names = list(ALL_TIER1_V2_FEATURES)
@@ -116,10 +134,16 @@ class TwoTierPulmonarySystem:
             self.tier2_v2_ckpt_path = V2_FUSION_DIR / "compact_fusion_nlst_v2.pt"
         else:
             self.version = "v1"
+            ckpt_files = [
+                TIER1_CHECKPOINT_DIR / "tier1_ensemble.joblib",
+                TIER1_CHECKPOINT_DIR / "tier1_conformal_gate.joblib",
+                TIER1_CHECKPOINT_DIR / "clinical_tabular_encoder.pt",
+            ]
+            self.model_version_sha256 = _compute_checkpoint_bundle_sha256(ckpt_files)
             self.v2_engine = None
-            self.gate = joblib.load(TIER1_CHECKPOINT_DIR / "tier1_conformal_gate.joblib")
+            self.gate = joblib.load(ckpt_files[1])
             self.train_priors = np.array([0.6679, 0.11, 0.0616, 0.0267, 0.1338], dtype=np.float64)
-            ck = torch.load(TIER1_CHECKPOINT_DIR / "clinical_tabular_encoder.pt", map_location=self.device, weights_only=False)
+            ck = torch.load(ckpt_files[2], map_location=self.device, weights_only=False)
             self.means = ck["means"]
             self.stds = ck["stds"]
             self.feature_names = list(ALL_TIER1_FEATURES)
@@ -148,22 +172,42 @@ class TwoTierPulmonarySystem:
         ct_path: Optional[Path] = None,
         airway_mask_path: Optional[Path] = None,
         regime: Optional[str] = None,
-        spirometry_standard: str = "indian_chhabra_2014",
+        spirometry_standard: str = "south_indian_vellore_2023",
         clinical_setting: str = "nhanes_train_default",
         force_opportunistic_ct: bool = False,
         log_shadow: bool = False,
+        iec_protocol_ref: Optional[str] = None,
+        clinician_confirmed: bool = False,
+        clinician_ai_disagreement: bool = False,
+        bias_adverse_feedback: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Full guardrail-protected clinical encounter evaluation (supports v2 & v1)."""
         t0 = time.perf_counter()
         pid = str(clinical_record.get("patient_id", "PATIENT"))
         rec = dict(clinical_record)
 
-        # Auto-compute BMI and %pred spirometry using selected Indian/Western equation
+        # Bidi + Cigarette pack-years calculation when supplied
+        bidi_info = None
+        if any(k in rec for k in ("bidis_per_day", "bidi_years", "cigs_per_day", "cig_years")):
+            bidi_info = compute_effective_pack_years(
+                cigs_per_day=rec.get("cigs_per_day", 0.0),
+                cig_years=rec.get("cig_years", 0.0),
+                bidis_per_day=rec.get("bidis_per_day", 0.0),
+                bidi_years=rec.get("bidi_years", 0.0),
+            )
+            if bidi_info["total_pack_years"] > 0 or rec.get("pack_years") is None:
+                rec["pack_years"] = bidi_info["total_pack_years"]
+                if bidi_info["total_pack_years"] > 0 and (rec.get("smoking_status") in (None, 0.0)):
+                    rec["smoking_status"] = 2.0
+
+        # Auto-compute BMI
         ht_cm = rec.get("height_cm")
         wt_kg = rec.get("weight_kg")
         if (rec.get("bmi") is None or (isinstance(rec.get("bmi"), float) and np.isnan(rec.get("bmi")))) and ht_cm and wt_kg:
             rec["bmi"] = round(float(wt_kg) / max((float(ht_cm) / 100.0) ** 2, 1e-4), 2)
 
+        # Auto-compute %pred, Z-score, and ICS-NCCP LLN using selected regional equation
+        spiro_metrics: Optional[Dict[str, Any]] = None
         f1, fvc = rec.get("pre_fev1_l"), rec.get("pre_fvc_l")
         if f1 is not None and fvc is not None:
             try:
@@ -172,26 +216,57 @@ class TwoTierPulmonarySystem:
                     if rec.get("pre_fev1_fvc") is None or np.isnan(float(rec.get("pre_fev1_fvc"))):
                         rec["pre_fev1_fvc"] = f1f / fvcf
                     if ht_cm is not None and rec.get("age") is not None and rec.get("sex_male") is not None:
-                        p1, pv = compute_spirometry_pct_pred(
+                        m = compute_spirometry_reference_metrics(
                             f1f, fvcf, float(rec["age"]), float(rec["sex_male"]), float(ht_cm),
                             wt_kg=wt_kg, bmi=rec.get("bmi"), standard=spirometry_standard,
                         )
-                        if np.isfinite(p1):
-                            rec["pre_fev1_pct_pred"] = float(p1)
-                        if np.isfinite(pv):
-                            rec["pre_fvc_pct_pred"] = float(pv)
+                        if np.isfinite(m["fev1_pct_pred"]):
+                            rec["pre_fev1_pct_pred"] = float(m["fev1_pct_pred"])
+                        if np.isfinite(m["fvc_pct_pred"]):
+                            rec["pre_fvc_pct_pred"] = float(m["fvc_pct_pred"])
+                        spiro_metrics = {
+                            "standard": str(m["standard"]),
+                            "fev1_pct_pred": round(float(m["fev1_pct_pred"]), 1),
+                            "fvc_pct_pred": round(float(m["fvc_pct_pred"]), 1),
+                            "fev1_z": round(float(m["fev1_z"]), 2),
+                            "fvc_z": round(float(m["fvc_z"]), 2),
+                            "fev1_fvc_z": round(float(m["fev1_fvc_z"]), 2),
+                            "lln_fev1_l": round(float(m["lln_fev1_l"]), 2),
+                            "lln_fvc_l": round(float(m["lln_fvc_l"]), 2),
+                            "lln_fev1_fvc_pct": round(float(m["lln_fev1_fvc_pct"]), 1),
+                            "below_lln_fev1": bool(m["below_lln_fev1"]),
+                            "below_lln_fvc": bool(m["below_lln_fvc"]),
+                            "below_lln_ratio": bool(m["below_lln_ratio"]),
+                        }
             except (TypeError, ValueError):
                 pass
+
+        # Hash DICOM path immediately (DPDP 2023 — never log raw folder paths)
+        dicom_sha = (
+            hashlib.sha256(str(Path(ct_path).resolve()).encode("utf-8")).hexdigest()[:16]
+            if ct_path is not None else None
+        )
 
         # 1. Enforce EHR Guardrails BEFORE any model call
         guard = validate_hospital_encounter(rec)
         det_regime = regime or infer_availability_regime(guard["sanitized_record"])
         if not guard["allow_inference"]:
             if log_shadow:
-                self.shadow_logger.log_encounter(pid, guard, det_regime)
+                self.shadow_logger.log_encounter(
+                    pid, guard, det_regime,
+                    model_version_sha256=self.model_version_sha256,
+                    dicom_path_sha256=dicom_sha,
+                    spirometry_standard=spirometry_standard,
+                    iec_protocol_ref=iec_protocol_ref,
+                    clinician_confirmed=clinician_confirmed,
+                    clinician_ai_disagreement=clinician_ai_disagreement,
+                    bias_adverse_feedback=bias_adverse_feedback,
+                )
             return {
                 "patient_id": pid,
                 "model_version": self.version,
+                "model_version_sha256": self.model_version_sha256,
+                "dicom_path_sha256": dicom_sha,
                 "guardrail_status": guard["status"],
                 "allow_inference": False,
                 "errors": guard["errors"],
@@ -221,7 +296,6 @@ class TwoTierPulmonarySystem:
         p_hybrid = 0.70 * cal_p_gbdt + 0.30 * p_nn
         p_hybrid = p_hybrid / float(np.sum(p_hybrid))
 
-        # Apply Bayes prior-odds adjustment for target clinical setting
         target_priors = get_prior_vector(clinical_setting, TIER1_CLASSES)
         p_adj = apply_bayes_prior_shift(p_hybrid[None, :], self.train_priors, target_priors)[0]
 
@@ -229,7 +303,6 @@ class TwoTierPulmonarySystem:
         pred_class = IDX_TO_CLASS[pred_idx]
         pred_prob = float(p_adj[pred_idx])
 
-        # 5-Domain Grouped Interventional TreeSHAP (v1 explainer provides consistent domain attribution)
         df_shap_1 = apply_availability_mask(df_raw_1, regime=det_regime)
         domain_shap = self._v1_engine.explain_five_domains(
             df_shap_1, target_class_indices=np.array([pred_idx])
@@ -259,13 +332,24 @@ class TwoTierPulmonarySystem:
                 conformal_set=list(route["conformal_set_names"]),
                 routing_action=str(route["action"]),
                 domain_shap={k: round(float(v), 3) for k, v in domain_shap.items()},
+                model_version_sha256=self.model_version_sha256,
+                dicom_path_sha256=dicom_sha,
+                spirometry_standard=spirometry_standard,
+                iec_protocol_ref=iec_protocol_ref,
+                clinician_confirmed=clinician_confirmed,
+                clinician_ai_disagreement=clinician_ai_disagreement,
+                bias_adverse_feedback=bias_adverse_feedback,
             )
 
         tier1_ms = (time.perf_counter() - t0) * 1000.0
         result: Dict[str, Any] = {
             "patient_id": pid,
             "model_version": self.version,
+            "model_version_sha256": self.model_version_sha256,
+            "dicom_path_sha256": dicom_sha,
             "spirometry_standard": spirometry_standard,
+            "spirometry_metrics": spiro_metrics,
+            "bidi_exposure": bidi_info,
             "clinical_setting": clinical_setting,
             "guardrail_status": guard["status"],
             "allow_inference": True,

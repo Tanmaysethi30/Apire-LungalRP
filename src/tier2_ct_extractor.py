@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 import glob
+import hashlib
 import numpy as np
 import scipy.ndimage as ndi
 from scipy.spatial.distance import cdist
@@ -14,15 +15,26 @@ from src.features import PulmonaryFeatureEngineer
 
 sitk.ProcessObject_SetGlobalWarningDisplay(False)
 
+# DPDP Act 2023 / ICMR 2023 PHI Scrubbing Lock: ONLY non-identifying physics tags are read.
+ALLOWED_DICOM_PHYSICS_TAGS = (
+    ("0018|1210", "convolution_kernel"),
+    ("0018|0050", "slice_thickness_mm"),
+    ("0018|0060", "kvp"),
+)
+
 
 def load_ct_volume_and_metadata(ct_path: Path) -> Tuple[np.ndarray, Tuple[float, float, float], Dict[str, str]]:
     """
     Loads a 3D Chest CT volume from either a DICOM series directory (.dcm)
-    or a single NIfTI volume (.nii / .nii.gz), extracting scanner kernel metadata.
+    or a single NIfTI volume (.nii / .nii.gz), extracting ONLY non-identifying
+    scanner physics metadata plus a SHA-256 hash of the path (never raw folder names).
     """
     ct_path = Path(ct_path)
+    path_sha256 = hashlib.sha256(str(ct_path.resolve()).encode("utf-8")).hexdigest()[:16]
     meta: Dict[str, str] = {
         "source_type": "nifti" if ct_path.is_file() else "dicom",
+        "dicom_path_sha256": path_sha256,
+        "phi_scrubbed_physics_only": "true",
         "convolution_kernel": "UNKNOWN",
         "slice_thickness_mm": "UNKNOWN",
         "kvp": "UNKNOWN",
@@ -46,11 +58,7 @@ def load_ct_volume_and_metadata(ct_path: Path) -> Tuple[np.ndarray, Tuple[float,
             vol = np.stack(slices, axis=0).astype(np.float32)
             first_slice = sitk.ReadImage(dcm_files[0])
             sp = first_slice.GetSpacing()
-            for tag, key in [
-                ("0018|1210", "convolution_kernel"),
-                ("0018|0050", "slice_thickness_mm"),
-                ("0018|0060", "kvp"),
-            ]:
+            for tag, key in ALLOWED_DICOM_PHYSICS_TAGS:
                 if first_slice.HasMetaDataKey(tag):
                     meta[key] = first_slice.GetMetaData(tag).strip()
             spacing_zyx = (
@@ -60,13 +68,9 @@ def load_ct_volume_and_metadata(ct_path: Path) -> Tuple[np.ndarray, Tuple[float,
             )
             return _normalize_hu_range(vol), spacing_zyx, meta
 
-        # Read DICOM kernel tags from the middle slice
+        # Read ONLY non-identifying DICOM physics tags from the middle slice
         mid_slice = sitk.ReadImage(dcm_files[len(dcm_files) // 2])
-        for tag, key in [
-            ("0018|1210", "convolution_kernel"),
-            ("0018|0050", "slice_thickness_mm"),
-            ("0018|0060", "kvp"),
-        ]:
+        for tag, key in ALLOWED_DICOM_PHYSICS_TAGS:
             if mid_slice.HasMetaDataKey(tag):
                 meta[key] = mid_slice.GetMetaData(tag).strip()
     else:

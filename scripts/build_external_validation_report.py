@@ -274,15 +274,16 @@ def build_figure(
         ax.bar(xc + wc, wa_m, wc, label="WA% (Airway Wall)", color="#059669", alpha=0.85)
         ax.set_xticks(xc)
         ax.set_xticklabels(short_c, fontsize=8)
+        ax.set_ylim(0, 46)
         ax.set_ylabel("Mean Biomarker (%)")
         g_auc = float(df_ct_mres.iloc[0]["Binary_Abn_vs_Normal_AUROC"]) if len(df_ct_mres) else float("nan")
         ax.set_title(f"C. CT-RATE External Hospital CT (n={len(df_ct_bio)}; GBDT AUC={g_auc:.3f})")
-        ax.legend(frameon=False, fontsize=7.6, loc="upper right")
+        ax.legend(frameon=False, fontsize=7.4, loc="upper left", ncol=2)
         ax.text(
-            0.02, 0.96,
+            0.99, 0.96,
             f"AeroPath: {int(df_ap['is_finite'].sum())}/{len(df_ap)} finite",
-            transform=ax.transAxes, ha="left", va="top", fontsize=7.5,
-            bbox=dict(boxstyle="round,pad=0.3", facecolor="#e0f2fe", edgecolor="#0284c7"),
+            transform=ax.transAxes, ha="right", va="top", fontsize=7.4,
+            bbox=dict(boxstyle="round,pad=0.28", facecolor="#e0f2fe", edgecolor="#0284c7"),
         )
     else:
         ax.text(0.5, 0.5, "CT-RATE pending", ha="center", va="center")
