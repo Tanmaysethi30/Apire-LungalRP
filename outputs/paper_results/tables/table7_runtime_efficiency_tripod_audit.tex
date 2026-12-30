@@ -1,0 +1,22 @@
+\begin{table}[htbp]
+\centering
+\caption{Runtime latency, model parameter footprint, CT compute sparing, and automated PROBAST+AI / TRIPOD+AI leakage audit.}
+\label{tab:runtime_audit}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Category} & \textbf{Item} & \textbf{Value} & \textbf{Audit\_Status} \\
+\midrule
+Latency (a0/a1 Zero-CT) & Tier 1 Hybrid + Conformal Gate & Mean=13.0 ms | P95=13.4 ms & PASS \\
+Latency (a2 Tier 2 CT) & 3D CT Extraction (DICOM -> DAG) & Mean=21.75 s | P95=29.75 s & PASS \\
+Compute Saved & Tier 2 CT Scans Safely Avoided (Level C) & 74.5\% of patients (0 ms CT compute) & PASS \\
+Footprint & Tier 1 GBDT Ensemble (joblib) & 5.45 MB & PASS \\
+Footprint & ClinicalTabularEncoder (PT) & 150,529 params (0.59 MB) & PASS \\
+Footprint & PulmonaryAirwayGNNv2 & 32,920 params (LayerNorm, batch\_size=1 safe) & PASS \\
+Footprint & UnifiedPulmonaryFusionNet (NLST ckpt) & 503,281 params (2.0 MB) & PASS \\
+PROBAST+AI Check & NHANES Dev vs. 2011-2012 Test PID Overlap & 0 overlapping patients & PASS \\
+PROBAST+AI Check & NLST Cached Duplicate PIDs & 0 duplicate patients & PASS \\
+PROBAST+AI Check & Synthetic CT-HU Label Leakage & 0 rules injected (real labels only) & PASS \\
+PROBAST+AI Check & OSIC Role Isolation & Zero-shot OOD Mimic test only & PASS \\
+\bottomrule
+\end{tabular}
+\end{table}

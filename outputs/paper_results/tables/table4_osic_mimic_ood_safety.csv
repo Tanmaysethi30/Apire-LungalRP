@@ -1,0 +1,7 @@
+Model,Subgroup,N,Mimic_Top1_Pct,COPD_FP_Pct,CT_Escalated_Pct,OOD_Safe_Capture_Pct,Slope_Spearman_rho,Slope_p
+GBDT_Calibrated,All IPF (N=176),176,56.25,1.7,92.61,93.18,-0.043,0.5740
+GBDT_Calibrated,Impaired FVC<80% (n=98),98,100.0,0.0,98.98,100.0,-0.043,0.5740
+Neural_Distilled,All IPF (N=176),176,55.68,0.57,92.61,93.18,-0.021,0.7792
+Neural_Distilled,Impaired FVC<80% (n=98),98,100.0,0.0,98.98,100.0,-0.021,0.7792
+Hybrid_70_30,All IPF (N=176),176,55.68,0.57,92.61,93.18,-0.036,0.6319
+Hybrid_70_30,Impaired FVC<80% (n=98),98,100.0,0.0,98.98,100.0,-0.036,0.6319

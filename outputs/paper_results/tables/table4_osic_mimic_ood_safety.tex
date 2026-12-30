@@ -1,0 +1,17 @@
+\begin{table}[htbp]
+\centering
+\caption{Zero-shot out-of-distribution restrictive mimic safety audit on Kaggle OSIC IPF (FEV1 intentionally NaN).}
+\label{tab:osic_ood}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Model} & \textbf{Subgroup} & \textbf{N} & \textbf{Mimic\_Top1\_Pct} & \textbf{COPD\_FP\_Pct} & \textbf{CT\_Escalated\_Pct} & \textbf{OOD\_Safe\_Capture\_Pct} & \textbf{Slope\_Spearman\_rho} & \textbf{Slope\_p} \\
+\midrule
+GBDT\_Calibrated & All IPF (N=176) & 176 & 56.25 & 1.7 & 92.61 & 93.18 & -0.043 & 0.5740 \\
+GBDT\_Calibrated & Impaired FVC<80\% (n=98) & 98 & 100.0 & 0.0 & 98.98 & 100.0 & -0.043 & 0.5740 \\
+Neural\_Distilled & All IPF (N=176) & 176 & 55.68 & 0.57 & 92.61 & 93.18 & -0.021 & 0.7792 \\
+Neural\_Distilled & Impaired FVC<80\% (n=98) & 98 & 100.0 & 0.0 & 98.98 & 100.0 & -0.021 & 0.7792 \\
+Hybrid\_70\_30 & All IPF (N=176) & 176 & 55.68 & 0.57 & 92.61 & 93.18 & -0.036 & 0.6319 \\
+Hybrid\_70\_30 & Impaired FVC<80\% (n=98) & 98 & 100.0 & 0.0 & 98.98 & 100.0 & -0.036 & 0.6319 \\
+\bottomrule
+\end{tabular}
+\end{table}

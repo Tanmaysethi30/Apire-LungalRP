@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment / secrets
+.env
+.env.*
+
+# Datasets, raw archives & extracted caches (never commit medical data)
+data/
+
+# External cloned reference repositories
+external/
+
+# Model checkpoints
+checkpoints/
+
+# Generated outputs (ignore raw/patient-level files, track aggregate paper results)
+outputs/*
+!outputs/paper_results/
+outputs/paper_results/*
+!outputs/paper_results/PAPER_RESULTS_SUMMARY.md
+!outputs/paper_results/tables/
+!outputs/paper_results/figures/
+
+# OS & IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

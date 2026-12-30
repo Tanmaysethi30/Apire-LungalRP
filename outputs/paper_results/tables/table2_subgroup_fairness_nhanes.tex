@@ -1,0 +1,23 @@
+\begin{table}[htbp]
+\centering
+\caption{Subgroup fairness audit of the Hybrid 70/30 Tier 1 model on locked NHANES 2011-2012 (Level A+B+C).}
+\label{tab:subgroup_fairness}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Dimension} & \textbf{Subgroup} & \textbf{N} & \textbf{Macro\_AUROC} & \textbf{Macro\_F1} & \textbf{Accuracy\_Pct} & \textbf{Classes\_Present} \\
+\midrule
+Age & <45 yrs & 1917 & 0.9440 [0.9323, 0.9545] & 0.7371 [0.6794, 0.7809] & 90.45 & 5 \\
+Age & 45-59 yrs & 1067 & 0.9475 [0.9329, 0.9617] & 0.7220 [0.6754, 0.7701] & 88.94 & 5 \\
+Age & >=60 yrs & 1017 & 0.9409 [0.9272, 0.9535] & 0.7045 [0.6583, 0.7440] & 86.04 & 5 \\
+Sex & Female & 1991 & 0.9362 [0.9253, 0.9465] & 0.6746 [0.6393, 0.7092] & 86.54 & 5 \\
+Sex & Male & 2010 & 0.9529 [0.9429, 0.9619] & 0.7564 [0.7216, 0.7862] & 91.29 & 5 \\
+Smoking & Never Smoker & 2297 & 0.9403 [0.9301, 0.9511] & 0.7130 [0.6667, 0.7511] & 90.38 & 5 \\
+Smoking & Former Smoker & 852 & 0.9502 [0.9360, 0.9627] & 0.7400 [0.6930, 0.7805] & 88.38 & 5 \\
+Smoking & Current Smoker & 846 & 0.9446 [0.9313, 0.9588] & 0.7209 [0.6829, 0.7645] & 85.46 & 5 \\
+BMI Quartile & BMI Q1 (Low) & 1019 & 0.9577 [0.9432, 0.9704] & 0.7618 [0.7048, 0.8050] & 92.15 & 5 \\
+BMI Quartile & BMI Q2 & 989 & 0.9482 [0.9325, 0.9635] & 0.7200 [0.6667, 0.7712] & 90.9 & 5 \\
+BMI Quartile & BMI Q3 & 988 & 0.9343 [0.9157, 0.9513] & 0.7191 [0.6667, 0.7599] & 89.37 & 5 \\
+BMI Quartile & BMI Q4 (High) & 976 & 0.9279 [0.9146, 0.9410] & 0.7026 [0.6567, 0.7479] & 83.61 & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
