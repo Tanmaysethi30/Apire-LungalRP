@@ -272,6 +272,30 @@ class MaskConditionalConformalGate:
         return path
 
 
+def apply_bayes_prior_shift(
+    probs: np.ndarray,
+    train_priors: np.ndarray,
+    target_priors: np.ndarray,
+    eps: float = 1e-7,
+) -> np.ndarray:
+    """
+    Exact Bayes prior-odds adjustment (Saerens et al. label-shift correction):
+      p_target(y | x) ∝ p_train(y | x) * (pi_target(y) / pi_train(y))
+    Never modifies model weights; strictly reweights calibrated probabilities for
+    a target clinical prevalence setting (e.g. screening camp vs. tertiary OPD).
+    """
+    p = np.clip(np.asarray(probs, dtype=np.float64), eps, 1.0)
+    pi_tr = np.clip(np.asarray(train_priors, dtype=np.float64), eps, 1.0)
+    pi_tg = np.clip(np.asarray(target_priors, dtype=np.float64), eps, 1.0)
+    pi_tr = pi_tr / np.sum(pi_tr)
+    pi_tg = pi_tg / np.sum(pi_tg)
+
+    ratio = (pi_tg / pi_tr)[None, :]
+    adj = p * ratio
+    adj = adj / np.sum(adj, axis=1, keepdims=True)
+    return adj
+
+
 def decision_curve_analysis(
     y_need_ct: np.ndarray,
     escalated_to_ct: np.ndarray,
